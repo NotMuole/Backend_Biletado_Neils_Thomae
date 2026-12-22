@@ -1,6 +1,7 @@
 package de.muole.backend_biletado_neils_thomae.reservations.status;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.quarkus.security.Authenticated;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import java.util.List;
@@ -16,4 +17,9 @@ public class StatusResource {
     public ApiStatus getStatus() {
         return new ApiStatus(List.of("Luca Neils", "Christian Thomae"), "4.1.1");
     }
+
+    @GET
+    @Path("/auth")
+    @Authenticated
+    public void checkAuthentication() {}
 }
