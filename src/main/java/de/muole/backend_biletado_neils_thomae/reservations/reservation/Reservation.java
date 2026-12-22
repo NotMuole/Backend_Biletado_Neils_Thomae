@@ -55,9 +55,6 @@ public class Reservation {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    @Column(name = "deleted_at")
-    private Instant deletedAt;      // das steht schon da
-
     protected Reservation() {}
 
     public Reservation(UUID id) {

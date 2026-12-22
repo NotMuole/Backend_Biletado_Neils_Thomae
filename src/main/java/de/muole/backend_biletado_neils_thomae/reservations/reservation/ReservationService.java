@@ -1,4 +1,5 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
+
 import de.muole.backend_biletado_neils_thomae.reservations.error.ApiException;
 import de.muole.backend_biletado_neils_thomae.reservations.error.ErrorCode;
 import de.muole.backend_biletado_neils_thomae.reservations.assets.RoomService;
@@ -21,7 +22,6 @@ public class ReservationService {
         this.roomService = roomService;
     }
 
-    @Transactional
     @Transactional
     public Reservation create(ReservationRequest request) {
         requireValidDateRange(request);
