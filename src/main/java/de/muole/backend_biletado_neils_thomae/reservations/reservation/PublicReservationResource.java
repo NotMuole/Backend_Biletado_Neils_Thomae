@@ -4,6 +4,8 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
+import java.time.LocalDate;
 import java.util.UUID;
 import java.util.List;
 
@@ -17,8 +19,11 @@ public class PublicReservationResource {
     }
 
     @GET
-    public ReservationCollection getReservations() {
-        List<ReservationResponse> reservations = repository.findActive().stream()
+    public ReservationCollection getReservations(
+            @QueryParam("room_id") UUID roomId,
+            @QueryParam("before") LocalDate before,
+            @QueryParam("after") LocalDate after) {
+        List<ReservationResponse> reservations = repository.findActive(roomId, before, after).stream()
                 .map(ReservationResponse::of)
                 .toList();
         return new ReservationCollection(reservations);
