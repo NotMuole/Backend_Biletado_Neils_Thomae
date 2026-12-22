@@ -1,5 +1,6 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
+import de.muole.backend_biletado_neils_thomae.reservations.audit.AuditLogger;
 import io.quarkus.security.Authenticated;
 import java.net.URI;
 import jakarta.validation.Valid;
@@ -30,10 +31,13 @@ public class ReservationResource {
 
     private final ReservationRepository repository;
     private final ReservationService service;
+    private final AuditLogger auditLogger;
 
-    public ReservationResource(ReservationRepository repository, ReservationService service) {
+    public ReservationResource(
+            ReservationRepository repository, ReservationService service, AuditLogger auditLogger) {
         this.repository = repository;
         this.service = service;
+        this.auditLogger = auditLogger;
     }
 
     @GET
@@ -59,7 +63,9 @@ public class ReservationResource {
     }
 
     @POST
-    public Response createReservation(@NotNull @Valid ReservationRequest request, @Context UriInfo uriInfo) {        Reservation reservation = service.create(request);
+    public Response createReservation(@NotNull @Valid ReservationRequest request, @Context UriInfo uriInfo) {
+        Reservation reservation = service.create(request);
+        auditLogger.logReservation(WriteOperation.CREATE, reservation.getId());
         URI location = uriInfo.getAbsolutePathBuilder()
                 .path(reservation.getId().toString())
                 .build();
@@ -76,6 +82,7 @@ public class ReservationResource {
             @QueryParam("permanent") boolean permanent,
             @HeaderParam(HttpHeaders.IF_MATCH) String ifMatch) {
         service.delete(id, permanent, ifMatch);
+        auditLogger.logReservation(permanent ? WriteOperation.DELETE_PERMANENTLY : WriteOperation.DELETE, id);
     }
 
     @PUT
@@ -86,6 +93,7 @@ public class ReservationResource {
             @NotNull @Valid ReservationReplacement replacement,
             @Context UriInfo uriInfo) {
         ReplacementResult result = service.replace(id, replacement, ifMatch);
+        auditLogger.logReservation(result.created() ? WriteOperation.CREATE : WriteOperation.REPLACE, id);
         Response.ResponseBuilder response = result.created()
                 ? Response.created(uriInfo.getAbsolutePath())
                 : Response.ok();
