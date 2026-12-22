@@ -75,28 +75,29 @@ public class ReservationService {
     }
 
     @Transactional
-    public void delete(UUID id, boolean permanent) {
+    public void delete(UUID id, boolean permanent, String ifMatch) {
         Reservation reservation = repository.findByIdOptional(id)
                 .orElseThrow(NotFoundException::new);
+        if (!permanent && reservation.getDeletedAt() != null) {
+            throw new NotFoundException();
+        }
+        requireMatchingEtag(ifMatch, reservation);
 
         if (permanent) {
             repository.delete(reservation);
-            return;
+        } else {
+            reservation.setDeletedAt(Instant.now());
         }
-        if (reservation.getDeletedAt() != null) {
-            throw new NotFoundException();
-        }
-        reservation.setDeletedAt(Instant.now());
     }
 
     @Transactional
-    public ReplacementResult replace(UUID id, ReservationReplacement replacement) {
-        ReservationRequest request = replacement.toRequest();
+    public ReplacementResult replace(UUID id, ReservationReplacement replacement, String ifMatch) {        ReservationRequest request = replacement.toRequest();
         requireValidDeletedAt(replacement);
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
 
         Optional<Reservation> existing = repository.findByIdOptional(id);
+        requireMatchingEtag(ifMatch, existing.orElse(null));
         existing.ifPresent(reservation -> requireActiveOrRestored(reservation, replacement));
         requireNoOverlap(request, id);
 
@@ -122,6 +123,15 @@ public class ReservationService {
                     Response.Status.CONFLICT,
                     ErrorCode.DELETED_RESERVATION,
                     "The reservation `" + reservation.getId() + "` is deleted. Set `deleted_at: null` to restore it.");
+        }
+    }
+
+    private void requireMatchingEtag(String ifMatch, Reservation reservation) {
+        if (ifMatch != null && !ReservationEtag.matches(ifMatch, reservation)) {
+            throw new ApiException(
+                    Response.Status.PRECONDITION_FAILED,
+                    ErrorCode.ETAG_MISMATCH,
+                    "The given `If-Match` header does not match the current `ETag` of the reservation.");
         }
     }
 

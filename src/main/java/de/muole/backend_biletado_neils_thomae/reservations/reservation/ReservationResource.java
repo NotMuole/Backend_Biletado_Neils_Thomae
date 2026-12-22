@@ -4,6 +4,8 @@ import io.quarkus.security.Authenticated;
 import java.net.URI;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.DELETE;
@@ -71,17 +73,19 @@ public class ReservationResource {
     @Path("/{id}")
     public void deleteReservation(
             @PathParam("id") UUID id,
-            @QueryParam("permanent") boolean permanent) {
-        service.delete(id, permanent);
+            @QueryParam("permanent") boolean permanent,
+            @HeaderParam(HttpHeaders.IF_MATCH) String ifMatch) {
+        service.delete(id, permanent, ifMatch);
     }
 
     @PUT
     @Path("/{id}")
     public Response replaceReservation(
             @PathParam("id") UUID id,
+            @HeaderParam(HttpHeaders.IF_MATCH) String ifMatch,
             @NotNull @Valid ReservationReplacement replacement,
             @Context UriInfo uriInfo) {
-        ReplacementResult result = service.replace(id, replacement);
+        ReplacementResult result = service.replace(id, replacement, ifMatch);
         Response.ResponseBuilder response = result.created()
                 ? Response.created(uriInfo.getAbsolutePath())
                 : Response.ok();
