@@ -17,6 +17,11 @@ public class HealthResource {
     }
 
     @GET
+    public Health getHealth() {
+        return Health.of(getLiveness(), healthService.checkReadiness());
+    }
+
+    @GET
     @Path("/live")
     public HealthLiveness getLiveness() {
         return new HealthLiveness(true);
