@@ -23,7 +23,7 @@ public class PublicReservationResource {
             @QueryParam("room_id") UUID roomId,
             @QueryParam("before") LocalDate before,
             @QueryParam("after") LocalDate after) {
-        List<ReservationResponse> reservations = repository.findActive(roomId, before, after).stream()
+        List<ReservationResponse> reservations = repository.search(false, roomId, before, after).stream()
                 .map(ReservationResponse::of)
                 .toList();
         return new ReservationCollection(reservations);
