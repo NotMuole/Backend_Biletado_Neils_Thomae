@@ -10,6 +10,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.NotFoundException;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Optional;
 
 @ApplicationScoped
 public class ReservationService {
@@ -86,6 +87,42 @@ public class ReservationService {
             throw new NotFoundException();
         }
         reservation.setDeletedAt(Instant.now());
+    }
+
+    @Transactional
+    public ReplacementResult replace(UUID id, ReservationReplacement replacement) {
+        ReservationRequest request = replacement.toRequest();
+        requireValidDeletedAt(replacement);
+        requireValidDateRange(request);
+        requireExistingRoom(request.roomId());
+
+        Optional<Reservation> existing = repository.findByIdOptional(id);
+        existing.ifPresent(reservation -> requireActiveOrRestored(reservation, replacement));
+        requireNoOverlap(request, id);
+
+        Reservation reservation = existing.orElseGet(() -> new Reservation(id));
+        applyRequest(reservation, request);
+        reservation.setDeletedAt(null);
+        repository.persist(reservation);
+        return new ReplacementResult(reservation, existing.isEmpty());
+    }
+
+    private void requireValidDeletedAt(ReservationReplacement replacement) {
+        if (replacement.hasInvalidDeletedAt()) {
+            throw new ApiException(
+                    Response.Status.BAD_REQUEST,
+                    ErrorCode.SCHEMA_VIOLATION,
+                    "`deleted_at` must be null or omitted.");
+        }
+    }
+
+    private void requireActiveOrRestored(Reservation reservation, ReservationReplacement replacement) {
+        if (reservation.getDeletedAt() != null && !replacement.isRestoreRequested()) {
+            throw new ApiException(
+                    Response.Status.CONFLICT,
+                    ErrorCode.DELETED_RESERVATION,
+                    "The reservation `" + reservation.getId() + "` is deleted. Set `deleted_at: null` to restore it.");
+        }
     }
 
 }

@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
@@ -69,6 +70,19 @@ public class ReservationResource {
             @PathParam("id") UUID id,
             @QueryParam("permanent") boolean permanent) {
         service.delete(id, permanent);
+    }
+
+    @PUT
+    @Path("/{id}")
+    public Response replaceReservation(
+            @PathParam("id") UUID id,
+            @NotNull @Valid ReservationReplacement replacement,
+            @Context UriInfo uriInfo) {
+        ReplacementResult result = service.replace(id, replacement);
+        Response.ResponseBuilder response = result.created()
+                ? Response.created(uriInfo.getAbsolutePath())
+                : Response.ok();
+        return response.entity(ReservationResponse.of(result.reservation())).build();
     }
 
 }
