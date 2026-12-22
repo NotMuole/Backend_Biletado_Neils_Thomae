@@ -22,18 +22,24 @@ public class ReservationService {
     }
 
     @Transactional
+    @Transactional
     public Reservation create(ReservationRequest request) {
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
-        requireNoOverlap(request);
-        Reservation reservation = new Reservation();
+
+        Reservation reservation = new Reservation(UUID.randomUUID());
+        requireNoOverlap(request, reservation.getId());
+        applyRequest(reservation, request);
+        repository.persist(reservation);
+        return reservation;
+    }
+
+    private void applyRequest(Reservation reservation, ReservationRequest request) {
         reservation.setName(request.name());
         reservation.setComment(request.comment());
         reservation.setStartDate(request.from());
         reservation.setEndDate(request.to());
         reservation.setRoomId(request.roomId());
-        repository.persist(reservation);
-        return reservation;
     }
 
     private void requireValidDateRange(ReservationRequest request) {
@@ -54,8 +60,9 @@ public class ReservationService {
         }
     }
 
-    private void requireNoOverlap(ReservationRequest request) {
+    private void requireNoOverlap(ReservationRequest request, UUID ownId) {
         repository.findOverlapping(request.roomId(), request.from(), request.to()).stream()
+                .filter(existing -> !existing.getId().equals(ownId))
                 .findFirst()
                 .ifPresent(existing -> {
                     throw new ApiException(

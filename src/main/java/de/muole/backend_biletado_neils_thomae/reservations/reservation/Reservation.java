@@ -1,7 +1,5 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -15,7 +13,6 @@ import java.util.UUID;
 public class Reservation {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     private String name;
@@ -57,6 +54,15 @@ public class Reservation {
 
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;      // das steht schon da
+
+    protected Reservation() {}
+
+    public Reservation(UUID id) {
+        this.id = id;
+    }
 
     public UUID getId() {
         return id;
