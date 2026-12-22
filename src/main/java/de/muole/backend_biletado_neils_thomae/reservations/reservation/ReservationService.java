@@ -23,6 +23,7 @@ public class ReservationService {
     public Reservation create(ReservationRequest request) {
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
+        requireNoOverlap(request);
         Reservation reservation = new Reservation();
         reservation.setName(request.name());
         reservation.setComment(request.comment());
@@ -50,4 +51,17 @@ public class ReservationService {
                     "The room `" + roomId + "` does not exist.");
         }
     }
+
+    private void requireNoOverlap(ReservationRequest request) {
+        repository.findOverlapping(request.roomId(), request.from(), request.to()).stream()
+                .findFirst()
+                .ifPresent(existing -> {
+                    throw new ApiException(
+                            Response.Status.CONFLICT,
+                            ErrorCode.OVERLAPPING_RESERVATION,
+                            "The room `" + existing.getRoomId() + "` is already reserved from `"
+                                    + existing.getStartDate() + "` to `" + existing.getEndDate() + "`.");
+                });
+    }
+
 }

@@ -43,4 +43,11 @@ public class ReservationRepository implements PanacheRepositoryBase<Reservation,
         return findByIdOptional(id)
                 .filter(reservation -> reservation.getDeletedAt() == null);
     }
+
+    public List<Reservation> findOverlapping(UUID roomId, LocalDate startDate, LocalDate endDate) {
+        return list(
+                "roomId = :roomId and deletedAt is null and startDate < :endDate and endDate > :startDate",
+                Map.of("roomId", roomId, "startDate", startDate, "endDate", endDate));
+    }
+
 }
