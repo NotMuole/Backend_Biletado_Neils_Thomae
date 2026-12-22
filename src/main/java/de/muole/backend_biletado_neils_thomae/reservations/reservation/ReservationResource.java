@@ -1,6 +1,8 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
 import de.muole.backend_biletado_neils_thomae.reservations.audit.AuditLogger;
+import de.muole.backend_biletado_neils_thomae.reservations.audit.WriteOperation;
+
 import io.quarkus.security.Authenticated;
 import java.net.URI;
 import jakarta.validation.Valid;
