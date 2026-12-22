@@ -1,7 +1,14 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
 import io.quarkus.security.Authenticated;
+import java.net.URI;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -12,12 +19,15 @@ import java.util.UUID;
 
 @Path("/api/v4/reservations/reservations")
 @Authenticated
+@Produces(MediaType.APPLICATION_JSON)
 public class ReservationResource {
 
     private final ReservationRepository repository;
+    private final ReservationService service;
 
-    public ReservationResource(ReservationRepository repository) {
+    public ReservationResource(ReservationRepository repository, ReservationService service) {
         this.repository = repository;
+        this.service = service;
     }
 
     @GET
@@ -39,4 +49,16 @@ public class ReservationResource {
                 .map(ReservationResponse::of)
                 .orElseThrow(NotFoundException::new);
     }
+
+    @POST
+    public Response createReservation(ReservationRequest request, @Context UriInfo uriInfo) {
+        Reservation reservation = service.create(request);
+        URI location = uriInfo.getAbsolutePathBuilder()
+                .path(reservation.getId().toString())
+                .build();
+        return Response.created(location)
+                .entity(ReservationResponse.of(reservation))
+                .build();
+    }
+
 }

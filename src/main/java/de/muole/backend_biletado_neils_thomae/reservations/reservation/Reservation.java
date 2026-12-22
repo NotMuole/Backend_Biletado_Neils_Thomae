@@ -1,5 +1,7 @@
 package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -13,6 +15,7 @@ import java.util.UUID;
 public class Reservation {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     private String name;
@@ -24,6 +27,30 @@ public class Reservation {
 
     @Column(name = "\"to\"")
     private LocalDate endDate;
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public void setRoomId(UUID roomId) {
+        this.roomId = roomId;
+    }
+
+    public void setEndDate(LocalDate endDate) {
+        this.endDate = endDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+        this.startDate = startDate;
+    }
+
+    public void setComment(String comment) {
+        this.comment = comment;
+    }
 
     @Column(name = "room_id")
     private UUID roomId;
