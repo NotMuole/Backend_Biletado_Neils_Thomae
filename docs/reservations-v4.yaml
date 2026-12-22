@@ -1,0 +1,1263 @@
+openapi: "3.1.1"
+info:
+  version: "4.1.1"
+  title: "Biletado reservations"
+  termsOfService: "http://biletado.gitlab.io/"
+  contact:
+    email: "dh@blaimi.de"
+  license:
+    name: "Creative Commons Attribution Share Alike 4.0 International"
+    identifier: CC-BY-SA-4.0
+  # language=markdown
+  description: |
+    ## changelog
+    <table>
+    <tr><th><p>version</p></th><th><p>changes</p></th></tr>
+    <tr>
+    <td valign="top"><p>3.0.0</p></td>
+    <td valign="top">
+    
+    * initial v3 specification
+    
+    </td>
+    </tr>
+    <tr>
+    <td valign="top"><p>3.0.1</p></td>
+    <td valign="top">
+    
+    * remove optional comment from ReservationPrototype schema
+    
+    </td>
+    </tr>
+    <tr>
+    <td valign="top"><p>4.0.0</p></td>
+    <td valign="top">
+    
+    * add new `/public-reservations/` endpoints, that do not require authentication and never include deleted reservations (no `include_deleted` filter)
+    * `/reservations/` endpoints now consistently require authentication
+    * add `name` (required) and `comment` (optional) to `ReservationPrototype`, so they are consistently part of every reservation
+    * clarify in the description, that conflicting/overlapping reservations for the same room MUST be prevented by the backend
+    * clarify, that the existence of a room MUST be checked via the assets-API, not directly via the database
+    * extend readiness-check with the liveness of the assets-service, checked via its `health/live` endpoint to avoid cross-service readiness recursion
+    * add `ETag`/`If-Match` support for optimistic concurrency control, resulting in HTTP 412 on mismatch
+    * `from` MUST be strictly before `to`, enforced with HTTP 400
+    * add HTTP 409 for conflicting reservations, including replacing a deleted reservation without requesting a restore
+    * add dedicated `/status/auth` endpoint requiring authentication, to easily check whether authentication works (HTTP 204)
+
+    </td>
+    </tr>
+    <tr>
+    <td valign="top"><p>4.1.0</p></td>
+    <td valign="top">
+
+    * anonymous users can create reservations via `POST /public-reservations/`, as long as they do not conflict with existing (not soft-deleted) reservations. Replacing, restoring and deleting still require authentication
+
+    </td>
+    </tr>
+    <tr>
+    <td valign="top"><p>4.1.1</p></td>
+    <td valign="top">
+
+    * clarify, that a reservation is a hotel reservation: `name` is the name of the person (guest), `comment` is a wish of the guest, e.g. `I want only red pillows`. Only the descriptions and examples changed
+
+    </td>
+    </tr>
+    </table>
+    
+    
+    ## TODO
+    * set `additionalProperties` or `unevaluatedProperties` to `false` properly
+    
+    ### v4
+    * Pagination
+    * PATCH
+tags:
+  - name: status
+    # language=markdown
+    description: |
+      information about the API-Status
+  - name: reservations
+    # language=markdown
+    description: |
+      CRUD reservations
+  - name: public-reservations
+    # language=markdown
+    description: |
+      unauthenticated access to non-deleted reservations: reading and creating new reservations.
+      Changing, restoring and deleting reservations is not possible without authentication.
+servers:
+  # language=markdown
+  - description: |
+      default kind installation
+    url: "http://localhost:9090"
+  # language=markdown
+  - description: |
+      custom server, e.g. for local development.
+      Note, that the service must respond to CORS-Requests.
+    url: "{scheme}{host}{port}"
+    variables:
+      scheme:
+        default: "http://"
+      host:
+        default: "localhost"
+      port:
+        default: ":80"
+security: []
+components:
+  securitySchemes:
+    biletado:
+      type: oauth2
+      x-client-id: angular
+      flows:
+        authorizationCode:
+          authorizationUrl: /auth/realms/biletado/protocol/openid-connect/auth/
+          tokenUrl: /auth/realms/biletado/protocol/openid-connect/token/
+          scopes: {}
+  parameters:
+    ReservationIdParam:
+      in: path
+      name: id
+      schema:
+        type: string
+        format: uuid
+        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        minLength: 36
+        maxLength: 36
+      required: true
+      # language=markdown
+      description: |
+        uuid of the reservation
+    IncludeDeletedParam:
+      in: query
+      name: include_deleted
+      schema:
+        type: boolean
+        default: false
+      # language=markdown
+      description: |
+        Set this `true` to include deleted reservations. Not set or anything else does not return deleted reservations.
+    DeletePermanentParam:
+      in: query
+      name: permanent
+      schema:
+        type: boolean
+        default: false
+      # language=markdown
+      description: |
+        Set this `true` to permanently delete a reservation. Not set or anything else defaults to a soft delete.
+    IfMatchParam:
+      in: header
+      name: If-Match
+      schema:
+        type: string
+      # language=markdown
+      description: |
+        The `ETag` of the reservation, as previously returned by the API.
+        Used for optimistic concurrency control. If the given value does not match the current `ETag` of the reservation, the request fails with HTTP 412.
+    RoomIdParam:
+      in: query
+      name: room_id
+      # language=markdown
+      description: |
+        filter the returned reservation by the given room
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    #  <==1===>        <======2=======><=3=>      reservations
+    #           <----------------------------     request ?after=16.            -> returns 2 & 3
+    #  ------------------------>                  request ?before=18.           -> returns 1 & 2
+    #           <-------------->                  request ?after=16.&before=18. -> returns only 2
+    #  15.     16.     17.     18.    19.  20.
+    ReservationBeforeParam:
+      in: query
+      name: before
+      schema:
+        type: string
+        format: date
+      # language=markdown
+      description: |
+        filter for reservations where `query:before` > `reservation:from`. `before` = `from` is accepted.
+        this can be used in combination with the other query-parametes to check for a reserved time frame
+        |  15.  |  16.  |  17.  |  18.  |  19.  |  20.  |              |
+        |-------|-------|-------|-------|-------|-------|--------------|
+        | `   <1` | `1>   ` | `   <2` | ` =2= ` | `2> <3` | `3>   ` | reservations |
+        | `     ` | `   <-` | `-----` | `-----` | `-----` | `-----` | request ?after=16.          -> returns 2 & 3 |
+        | `-----` | `-----` | `-----` | `->   ` | `     ` | `     ` | request ?before=18.         -> returns 1 & 2 |
+        | `     ` | `   <-` | `-----` | `->   ` | `     ` | `     ` | request ?after=16.&before=18. -> returns only 2 |
+    ReservationAfterParam:
+      in: query
+      name: after
+      schema:
+        type: string
+        format: date
+      # language=markdown
+      description: |
+        filter for reservations where `query:after` < `reservation:to`. `after` = `to` is accepted.
+        this can be used in combination with the other query-parametes to check for a reserved time frame
+  schemas:
+    # <editor-fold desc="ReservationsCommon">
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      minLength: 36
+      maxLength: 36
+    ReservationId:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+          # language=markdown
+          description: |
+            uuid of the reservation
+      required:
+        - id
+    ReservationDeletedAt:
+      type: object
+      properties:
+        deleted_at:
+          # language=markdown
+          description: |
+            The date, when this reservation was deleted in [RFC3339 Section 5.6](https://datatracker.ietf.org/doc/html/rfc3339#section-5.6).
+          type: string
+          format: date-time
+          pattern: '^((?:(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?))(Z|[\+-]\d{2}:\d{2})?)$'
+          minLength: 20
+          maxLength: 32
+      required:
+        - deleted_at
+    ReservationDeletedAtRestore:
+      type: object
+      properties:
+        deleted_at:
+          # language=markdown
+          description: |
+            restores an reservation when set
+          type:
+            - "null"
+    # </editor-fold>
+    # <editor-fold desc="Status">
+    ApiStatus:
+      # language=markdown
+      description: |
+        Information about the API-Implementation.
+      type: object
+      additionalProperties: false
+      properties:
+        authors:
+          # language=markdown
+          description: |
+            List of all authors of this backend.
+          type: array
+          items:
+            $ref: '#/components/schemas/Author'
+          minItems: 1
+        api_version:
+          # language=markdown
+          description: |
+            The exact version of the api implemented by this backend.
+          type: string
+          # pattern from semver.org
+          pattern: '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$'
+    Author:
+      # language=markdown
+      description: |
+        A API-Author. MUST contain printable characters only separated by single spaces.
+      type: string
+      pattern: '^([a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+ )*([a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+)$'
+      minLength: 1
+    HealthReadiness:
+      # language=markdown
+      description: |
+        `ready: true` if all requirements are fulfilled to serve requests.
+        This includes runtime dependencies like database-connections and the liveness of the assets-service.
+      type: object
+      properties:
+        ready:
+          # language=markdown
+          description: |
+            if the service is healthy and can serve requests
+          type: boolean
+        assets:
+          # language=markdown
+          description: |
+            liveness of the assets-service, which is required to validate rooms.
+            This is checked against the assets-service's own `GET /health/live` endpoint (not `health/ready`), so that a readiness check never recurses into another service's readiness (and its own dependencies), which could otherwise form a dependency cycle between services.
+          type: object
+          properties:
+            live:
+              # language=markdown
+              description: |
+                if the assets-service's `health/live` endpoint could be reached and reported `live: true`
+              type: boolean
+          required:
+            - live
+      required:
+        - ready
+        - assets
+    HealthLiveness:
+      # language=markdown
+      description: |
+        `live: true` if the service is operating.
+        This does _not_ include runtime requirements like database-connections.
+      type: object
+      properties:
+        live:
+          # language=markdown
+          description: |
+            if the service is in full operation mode
+          type: boolean
+      required:
+        - live
+    Health:
+      # language=markdown
+      description: |
+        summary of the healthiness of the service.
+        May contain additional details like db-connections-status.
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/HealthReadiness'
+        - $ref: '#/components/schemas/HealthLiveness'
+    # </editor-fold>
+    # <editor-fold desc="Error">
+    ErrorContainer:
+      # language=markdown
+      description: |
+        An error response for an operation.
+      type: 'object'
+      additionalProperties: false
+      properties:
+        errors:
+          type: array
+          minItems: 1
+          maxItems: 100
+          # language=markdown
+          description: |
+            The array of error entries associated with the error response
+          items:
+            $ref: '#/components/schemas/Error'
+        trace:
+          # language=markdown
+          description: |
+            The error trace information.
+          type: 'string'
+          format: 'uuid'
+      required:
+        - errors
+    Error:
+      # language=markdown
+      description: |
+        An error response entry.
+      type: 'object'
+      additionalProperties: false
+      properties:
+        code:
+          # language=markdown
+          description: |
+            The error code.
+          type: 'string'
+          enum: [ 'invalid_json', 'schema_violation', 'invalid_date_range', 'room_not_found', 'not_authorized', 'overlapping_reservation', 'deleted_reservation', 'etag_mismatch' ]
+        message:
+          # language=markdown
+          description: |
+            The error message.
+          type: 'string'
+        more_info:
+          # language=markdown
+          description: |
+            Additional info about the error.
+          type: 'string'
+      required:
+        - code
+        - message
+    # </editor-fold>
+    # <editor-fold desc="Reservation">
+    ReservationPrototype:
+      # language=markdown
+      description: |
+        contains a reservation for a specific room.
+        reservations on rooms MUST NOT overlap. Conflicting/overlapping reservations for the same room MUST be prevented by the backend and are rejected with HTTP 409.
+        reservations are only valid if `from` is strictly before `to` (`from` MUST NOT equal `to`). Otherwise, the request is rejected with HTTP 400.
+        the existence of `room_id` MUST be verified via the assets-API (e.g. `GET /api/v3/assets/rooms/{id}`), not directly via a database.
+      type: object
+      properties:
+        name:
+          type: string
+          # language=markdown
+          description: |
+            the name of the person, for whom the room is reserved (the guest), e.g. `Max Mustermann`.
+            MUST contain printable characters only separated by single spaces.
+          pattern: '^([a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+ )*([a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+)$'
+          minLength: 1
+        comment:
+          type: string
+          # language=markdown
+          description: |
+            optional comment of the guest for this reservation, e.g. `I want only red pillows`
+            * each line MUST contain printable characters only separated by single spaces.
+            * lines MUST be separated by LF
+          pattern: '^([a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+( [a-zA-ZäöüÄÖÜßĉĝĥĵŝŭĈĜĤIĴŜŬ0-9-.]+)*\n?)*$'
+          minLength: 0
+          maxLength: 2048
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        room_id:
+          type: string
+          format: uuid
+      required:
+        - name
+        - from
+        - to
+        - room_id
+    Reservation:
+      # language=markdown
+      description: |
+        a full reservation with all properties.
+      allOf:
+        - $ref: '#/components/schemas/ReservationId'
+        - $ref: '#/components/schemas/ReservationPrototype'
+    ReservationDeleted:
+      # language=markdown
+      description: |
+        a deleted reservation
+      allOf:
+        - $ref: '#/components/schemas/Reservation'
+        - $ref: '#/components/schemas/ReservationDeletedAt'
+    ReservationMaybeDeleted:
+      # language=markdown
+      description: |
+        an active or deleted reservation
+      anyOf:
+        - $ref: '#/components/schemas/Reservation'
+        - $ref: '#/components/schemas/ReservationDeleted'
+      unevaluatedProperties: false
+    ReservationReplacement:
+      # language=markdown
+      description: |
+        change or restore a reservation
+      allOf:
+        - $ref: '#/components/schemas/ReservationPrototype'
+        - $ref: '#/components/schemas/ReservationDeletedAtRestore'
+      unevaluatedProperties: false
+    ReservationCollection:
+      # language=markdown
+      description: |
+        a collection of reservations within a `reservations` property.
+      type: object
+      additionalProperties: false
+      properties:
+        reservations:
+          $ref: '#/components/schemas/ReservationList'
+      required:
+        - reservations
+    ReservationList:
+      # language=markdown
+      description: |
+        an arraylist of reservations.
+      type: array
+      items:
+        $ref: '#/components/schemas/ReservationMaybeDeleted'
+      minItems: 0
+    PublicReservationCollection:
+      # language=markdown
+      description: |
+        a collection of non-deleted reservations within a `reservations` property, as returned by the public, unauthenticated endpoints.
+      type: object
+      additionalProperties: false
+      properties:
+        reservations:
+          $ref: '#/components/schemas/PublicReservationList'
+      required:
+        - reservations
+    PublicReservationList:
+      # language=markdown
+      description: |
+        an arraylist of non-deleted reservations.
+      type: array
+      items:
+        allOf:
+          - $ref: '#/components/schemas/Reservation'
+        unevaluatedProperties: false
+      minItems: 0
+    # </editor-fold>
+  headers:
+    Location:
+      schema:
+        type: string
+        format: uri
+    ETag:
+      # language=markdown
+      description: |
+        the entity tag of the returned reservation. Use this value with the `If-Match` header to perform optimistic concurrency control.
+      schema:
+        type: string
+    WWWAuthenticate:
+      # language=markdown
+      description: |
+        challenges the client to authenticate. Always present on HTTP 401 responses, as required by [RFC 7235 Section 4.1](https://datatracker.ietf.org/doc/html/rfc7235#section-4.1).
+      schema:
+        type: string
+paths:
+  # <editor-fold desc="/status">
+  /api/v4/reservations/status:
+    get:
+      operationId: get_status
+      summary: returns information about the backend-service and status
+      tags:
+        - status
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiStatus'
+              examples:
+                sample:
+                  value:
+                    authors:
+                      - "Ludwik Lejzer Zamenhof"
+                    api_version: "4.1.1"
+  /api/v4/reservations/status/auth:
+    get:
+      operationId: get_status_auth
+      summary: simple endpoint to check whether the given authentication is valid
+      # language=markdown
+      description: |
+        Returns HTTP 204 if the given authentication is valid, otherwise HTTP 401. Does not return any further information.
+      tags:
+        - status
+      security:
+        - biletado: []
+      responses:
+        "204":
+          # language=markdown
+          description: |
+            the given authentication is valid
+        "401":
+          # language=markdown
+          description: |
+            no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+  # </editor-fold>
+  # <editor-fold desc="/health">
+  /api/v4/reservations/health:
+    get:
+      operationId: get_health
+      tags:
+        - status
+      summary: health information about the service
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            the service can be considered as "live".
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              examples:
+                sample:
+                  value:
+                    live: true
+                    ready: true
+                    databases:
+                      reservations:
+                        connected: true
+                    assets:
+                      live: true
+        "503":
+          # language=markdown
+          description: |
+            the service cannot be considered as "live" and should be replaced or restarted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+  /api/v4/reservations/health/live:
+    get:
+      operationId: get_health_live
+      tags:
+        - status
+      summary: liveness information about the service. Can be used for liveness probes.
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            The service can be considered as "live".
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthLiveness'
+              examples:
+                sample:
+                  value:
+                    live: true
+        "503":
+          # language=markdown
+          description: |
+            the service cannot be considered as "live" and should be replaced or restarted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+  /api/v4/reservations/health/ready:
+    get:
+      operationId: get_health_ready
+      tags:
+        - status
+      summary: readiness information about the service. Can be used for readiness probes.
+      # language=markdown
+      description: |
+        `ready: true` only if the service can serve requests. This includes checking `GET /health/live` of the assets-service (not `health/ready`, to avoid cross-service readiness recursion), which is required to validate rooms.
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            the service can be considered as "ready".
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthReadiness'
+              examples:
+                sample:
+                  value:
+                    ready: true
+                    databases:
+                      reservations:
+                        connected: true
+                    assets:
+                      live: true
+        "503":
+          # language=markdown
+          description: |
+            the service cannot be considered as "ready" and should not be used to serve requests. This includes the case, that the assets-service's `health/live` endpoint is not reachable or reports `live: false`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+  # </editor-fold>
+  # <editor-fold desc="/reservations">
+  /api/v4/reservations/reservations:
+    get:
+      operationId: get_reservations
+      tags:
+        - reservations
+      summary: get all reservations.
+      # language=markdown
+      description: |
+        If `include_deleted` is set to `true`, deleted reservations will be included.
+      security:
+        - biletado: []
+      parameters:
+        - $ref: '#/components/parameters/IncludeDeletedParam'
+        - $ref: '#/components/parameters/RoomIdParam'
+        - $ref: '#/components/parameters/ReservationBeforeParam'
+        - $ref: '#/components/parameters/ReservationAfterParam'
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationCollection'
+              examples:
+                sample:
+                  value:
+                    reservations:
+                      - id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                        name: "Max Mustermann"
+                        comment: "I want only red pillows"
+                        from: "2022-03-10"
+                        to: "2022-03-11"
+                        room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+                      - id: db2fbb66-f005-41a2-ad38-f48d1750f46e
+                        name: "Erika Mustermann"
+                        comment: "cancelled by the guest"
+                        from: "2022-03-10"
+                        to: "2022-03-11"
+                        room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+                        deleted_at: "2023-11-06T05:30:59.000Z"
+        "401":
+          # language=markdown
+          description: |
+            if no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+    post:
+      operationId: create_reservation
+      tags:
+        - reservations
+      summary: create a new reservation
+      # language=markdown
+      description: |
+        Create a new reservation with a prototype and autogenerated id.
+      security:
+        - biletado: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ReservationPrototype'
+              unevaluatedProperties: false
+            examples:
+              sample:
+                value:
+                  name: "Max Mustermann"
+                  comment: "I want only red pillows"
+                  from: "2022-03-10"
+                  to: "2022-03-11"
+                  room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+      responses:
+        "201":
+          # language=markdown
+          description: |
+            successful operation of creating a new reservation with the reservation returned.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                unevaluatedProperties: false
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+        "400":
+          # language=markdown
+          description: |
+            the request could not be processed. This includes the following cases:
+            * the request body is not valid JSON (`code: invalid_json`).
+            * the request body is valid JSON, but violates the schema (`code: schema_violation`).
+            * `from` is not strictly before `to` (`code: invalid_date_range`).
+            * `room_id` does not reference an existing room, checked via the assets-API (`code: room_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                invalid_json:
+                  value:
+                    errors:
+                      - code: invalid_json
+                        message: "The request body could not be parsed as JSON."
+                schema_violation:
+                  value:
+                    errors:
+                      - code: schema_violation
+                        message: "The request body does not match the required schema."
+                invalid_date_range:
+                  value:
+                    errors:
+                      - code: invalid_date_range
+                        message: "`from` must be strictly before `to`."
+                room_not_found:
+                  value:
+                    errors:
+                      - code: room_not_found
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` does not exist."
+        "401":
+          # language=markdown
+          description: |
+            if no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+        "409":
+          # language=markdown
+          description: |
+            the reservation conflicts with an existing, non-deleted reservation for the same room, overlapping time frame (`code: overlapping_reservation`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                overlapping_reservation:
+                  value:
+                    errors:
+                      - code: overlapping_reservation
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` is already reserved from `2022-03-10` to `2022-03-11`."
+  /api/v4/reservations/reservations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ReservationIdParam'
+    get:
+      operationId: get_reservation
+      tags:
+        - reservations
+      summary: get a reservations by its id
+      security:
+        - biletado: []
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationMaybeDeleted'
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+                deleted:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Erika Mustermann"
+                    comment: "cancelled by the guest"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+                    deleted_at: "2023-11-06T05:30:59.000Z"
+        "401":
+          # language=markdown
+          description: |
+            if no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+        "404":
+          # language=markdown
+          description: |
+            not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+    put:
+      operationId: replace_reservation
+      tags:
+        - reservations
+      summary: create, replace and/or restore a reservation by its id
+      # language=markdown
+      description: |
+        Replace or create a reservation by its id.
+        * The reservation must not be deleted or it has to be restored by setting `deleted_at: null`.
+        * If the reservation shall be restored, the prototype must be included (TODO: PATCH-method).
+        * Authentication is always required.
+        * If the reservation with the given id does not exist, a new reservation is created with the given id.
+        * If `If-Match` is given, it MUST match the current `ETag` of the reservation, otherwise the request fails with HTTP 412.
+      security:
+        - biletado: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatchParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationReplacement'
+            examples:
+              replace:
+                value:
+                  name: "Max Mustermann"
+                  comment: "I want only red pillows"
+                  from: "2022-03-10"
+                  to: "2022-03-11"
+                  room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+              restore:
+                value:
+                  name: "Max Mustermann"
+                  comment: "I want only red pillows"
+                  from: "2022-03-10"
+                  to: "2022-03-11"
+                  room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+                  deleted_at: null
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                unevaluatedProperties: false
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+        "201":
+          # language=markdown
+          description: |
+            successful operation of creating a new reservation if the uuid could not be found.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                unevaluatedProperties: false
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+        "400":
+          # language=markdown
+          description: |
+            the request could not be processed. This includes the following cases:
+            * the request body is not valid JSON (`code: invalid_json`).
+            * the request body is valid JSON, but violates the schema (`code: schema_violation`).
+            * `from` is not strictly before `to` (`code: invalid_date_range`).
+            * `room_id` does not reference an existing room, checked via the assets-API (`code: room_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                invalid_json:
+                  value:
+                    errors:
+                      - code: invalid_json
+                        message: "The request body could not be parsed as JSON."
+                schema_violation:
+                  value:
+                    errors:
+                      - code: schema_violation
+                        message: "The request body does not match the required schema."
+                invalid_date_range:
+                  value:
+                    errors:
+                      - code: invalid_date_range
+                        message: "`from` must be strictly before `to`."
+                room_not_found:
+                  value:
+                    errors:
+                      - code: room_not_found
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` does not exist."
+        "401":
+          # language=markdown
+          description: |
+            if no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+        "409":
+          # language=markdown
+          description: |
+            the reservation conflicts with an existing, non-deleted reservation for the same room, overlapping time frame (`code: overlapping_reservation`).
+            This is also returned, if the reservation was deleted and a restore is not requested, i.e. `deleted_at: null` is missing from the request body (`code: deleted_reservation`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                overlapping_reservation:
+                  value:
+                    errors:
+                      - code: overlapping_reservation
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` is already reserved from `2022-03-10` to `2022-03-11`."
+                deleted_reservation:
+                  value:
+                    errors:
+                      - code: deleted_reservation
+                        message: "The reservation `fb2d4c44-5bd8-4099-82bd-6f041b19bd1e` is deleted. Set `deleted_at: null` to restore it."
+        "412":
+          # language=markdown
+          description: |
+            the given `If-Match` header does not match the current `ETag` of the reservation (`code: etag_mismatch`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                etag_mismatch:
+                  value:
+                    errors:
+                      - code: etag_mismatch
+                        message: "The given `If-Match` header does not match the current `ETag` of the reservation."
+    delete:
+      operationId: delete_reservation
+      tags:
+        - reservations
+      summary: soft-delete a reservation
+      # language=markdown
+      description: |
+        This sets the `deleted_at` property of a reservation to the current date-time.
+        Once the reservation is soft-deleted, it is only included in #get_reservations when `include_deleted` is `true`.
+        If the `permanent` parameter is set to `true`, a permanent deletion is performed.
+        If `If-Match` is given, it MUST match the current `ETag` of the reservation, otherwise the request fails with HTTP 412.
+      parameters:
+        - $ref: '#/components/parameters/DeletePermanentParam'
+        - $ref: '#/components/parameters/IfMatchParam'
+      security:
+        - biletado: []
+      responses:
+        "204":
+          # language=markdown
+          description: |
+            successful operation
+        "401":
+          # language=markdown
+          description: |
+            if no (valid) authentication is given (`code: not_authorized`)
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+        "404":
+          # language=markdown
+          description: |
+            not found or already deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+        "412":
+          # language=markdown
+          description: |
+            the given `If-Match` header does not match the current `ETag` of the reservation (`code: etag_mismatch`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                etag_mismatch:
+                  value:
+                    errors:
+                      - code: etag_mismatch
+                        message: "The given `If-Match` header does not match the current `ETag` of the reservation."
+  # </editor-fold>
+  # <editor-fold desc="/public-reservations">
+  /api/v4/reservations/public-reservations:
+    get:
+      operationId: get_public_reservations
+      tags:
+        - public-reservations
+      summary: get all non-deleted reservations, without authentication
+      # language=markdown
+      description: |
+        This endpoint does not require authentication and never returns deleted reservations. There is no `include_deleted` parameter.
+      parameters:
+        - $ref: '#/components/parameters/RoomIdParam'
+        - $ref: '#/components/parameters/ReservationBeforeParam'
+        - $ref: '#/components/parameters/ReservationAfterParam'
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicReservationCollection'
+              examples:
+                sample:
+                  value:
+                    reservations:
+                      - id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                        name: "Max Mustermann"
+                        comment: "I want only red pillows"
+                        from: "2022-03-10"
+                        to: "2022-03-11"
+                        room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+    post:
+      operationId: create_public_reservation
+      tags:
+        - public-reservations
+      summary: create a new reservation, without authentication
+      # language=markdown
+      description: |
+        Create a new reservation with a prototype and autogenerated id. This endpoint does not require authentication.
+        * The reservation is rejected with HTTP 409, if it overlaps with an existing reservation of the same room. Only reservations which are not soft-deleted count as existing, so soft-deleted reservations never block a room.
+        * Reservations which only touch (`to` of one is `from` of the other) do not overlap.
+        * The validation is the same as for `POST /reservations`.
+        * There is no way to change, restore or delete a reservation without authentication.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ReservationPrototype'
+              unevaluatedProperties: false
+            examples:
+              sample:
+                value:
+                  name: "Max Mustermann"
+                  comment: "I want only red pillows"
+                  from: "2022-03-10"
+                  to: "2022-03-11"
+                  room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+      responses:
+        "201":
+          # language=markdown
+          description: |
+            successful operation of creating a new reservation with the reservation returned. `Location` references the new reservation below `/public-reservations/`.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                unevaluatedProperties: false
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+        "400":
+          # language=markdown
+          description: |
+            the request could not be processed. This includes the following cases:
+            * the request body is not valid JSON (`code: invalid_json`).
+            * the request body is valid JSON, but violates the schema (`code: schema_violation`).
+            * `from` is not strictly before `to` (`code: invalid_date_range`).
+            * `room_id` does not reference an existing room, checked via the assets-API (`code: room_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                invalid_json:
+                  value:
+                    errors:
+                      - code: invalid_json
+                        message: "The request body could not be parsed as JSON."
+                schema_violation:
+                  value:
+                    errors:
+                      - code: schema_violation
+                        message: "The request body does not match the required schema."
+                invalid_date_range:
+                  value:
+                    errors:
+                      - code: invalid_date_range
+                        message: "`from` must be strictly before `to`."
+                room_not_found:
+                  value:
+                    errors:
+                      - code: room_not_found
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` does not exist."
+        "409":
+          # language=markdown
+          description: |
+            the reservation conflicts with an existing, non-deleted reservation for the same room, overlapping time frame (`code: overlapping_reservation`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+              examples:
+                overlapping_reservation:
+                  value:
+                    errors:
+                      - code: overlapping_reservation
+                        message: "The room `44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7` is already reserved from `2022-03-10` to `2022-03-11`."
+  /api/v4/reservations/public-reservations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ReservationIdParam'
+    get:
+      operationId: get_public_reservation
+      tags:
+        - public-reservations
+      summary: get a non-deleted reservation by its id, without authentication
+      # language=markdown
+      description: |
+        This endpoint does not require authentication. Deleted reservations are treated as not found (HTTP 404).
+      responses:
+        "200":
+          # language=markdown
+          description: |
+            successful operation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Reservation'
+                unevaluatedProperties: false
+              examples:
+                sample:
+                  value:
+                    id: fb2d4c44-5bd8-4099-82bd-6f041b19bd1e
+                    name: "Max Mustermann"
+                    comment: "I want only red pillows"
+                    from: "2022-03-10"
+                    to: "2022-03-11"
+                    room_id: 44b0a13f-ca5a-4ce1-bd93-bfe874e92bb7
+        "404":
+          # language=markdown
+          description: |
+            not found or deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorContainer'
+  # </editor-fold>
