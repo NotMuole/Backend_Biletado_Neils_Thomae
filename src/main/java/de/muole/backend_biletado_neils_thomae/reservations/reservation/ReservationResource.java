@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
@@ -60,6 +61,14 @@ public class ReservationResource {
         return Response.created(location)
                 .entity(ReservationResponse.of(reservation))
                 .build();
+    }
+
+    @DELETE
+    @Path("/{id}")
+    public void deleteReservation(
+            @PathParam("id") UUID id,
+            @QueryParam("permanent") boolean permanent) {
+        service.delete(id, permanent);
     }
 
 }

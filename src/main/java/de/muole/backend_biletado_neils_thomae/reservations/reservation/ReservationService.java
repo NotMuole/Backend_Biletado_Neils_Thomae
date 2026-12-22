@@ -6,6 +6,8 @@ import de.muole.backend_biletado_neils_thomae.reservations.assets.RoomService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.NotFoundException;
+import java.time.Instant;
 import java.util.UUID;
 
 @ApplicationScoped
@@ -62,6 +64,21 @@ public class ReservationService {
                             "The room `" + existing.getRoomId() + "` is already reserved from `"
                                     + existing.getStartDate() + "` to `" + existing.getEndDate() + "`.");
                 });
+    }
+
+    @Transactional
+    public void delete(UUID id, boolean permanent) {
+        Reservation reservation = repository.findByIdOptional(id)
+                .orElseThrow(NotFoundException::new);
+
+        if (permanent) {
+            repository.delete(reservation);
+            return;
+        }
+        if (reservation.getDeletedAt() != null) {
+            throw new NotFoundException();
+        }
+        reservation.setDeletedAt(Instant.now());
     }
 
 }
