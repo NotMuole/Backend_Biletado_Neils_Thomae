@@ -2,6 +2,8 @@ package de.muole.backend_biletado_neils_thomae.reservations.reservation;
 
 import io.quarkus.security.Authenticated;
 import java.net.URI;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Produces;
@@ -51,8 +53,7 @@ public class ReservationResource {
     }
 
     @POST
-    public Response createReservation(ReservationRequest request, @Context UriInfo uriInfo) {
-        Reservation reservation = service.create(request);
+    public Response createReservation(@NotNull @Valid ReservationRequest request, @Context UriInfo uriInfo) {        Reservation reservation = service.create(request);
         URI location = uriInfo.getAbsolutePathBuilder()
                 .path(reservation.getId().toString())
                 .build();
