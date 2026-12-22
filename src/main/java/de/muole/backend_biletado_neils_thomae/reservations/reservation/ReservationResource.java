@@ -48,10 +48,12 @@ public class ReservationResource {
 
     @GET
     @Path("/{id}")
-    public ReservationResponse getReservation(@PathParam("id") UUID id) {
-        return repository.findByIdOptional(id)
-                .map(ReservationResponse::of)
+    public Response getReservation(@PathParam("id") UUID id) {
+        Reservation reservation = repository.findByIdOptional(id)
                 .orElseThrow(NotFoundException::new);
+        return Response.ok(ReservationResponse.of(reservation))
+                .tag(ReservationEtag.of(reservation))
+                .build();
     }
 
     @POST
@@ -61,6 +63,7 @@ public class ReservationResource {
                 .build();
         return Response.created(location)
                 .entity(ReservationResponse.of(reservation))
+                .tag(ReservationEtag.of(reservation))
                 .build();
     }
 
@@ -82,7 +85,8 @@ public class ReservationResource {
         Response.ResponseBuilder response = result.created()
                 ? Response.created(uriInfo.getAbsolutePath())
                 : Response.ok();
-        return response.entity(ReservationResponse.of(result.reservation())).build();
-    }
+        return response.entity(ReservationResponse.of(result.reservation()))
+                .tag(ReservationEtag.of(result.reservation()))
+                .build();    }
 
 }
