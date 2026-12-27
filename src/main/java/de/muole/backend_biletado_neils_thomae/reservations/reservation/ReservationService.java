@@ -91,7 +91,8 @@ public class ReservationService {
     }
 
     @Transactional
-    public ReplacementResult replace(UUID id, ReservationReplacement replacement, String ifMatch) {        ReservationRequest request = replacement.toRequest();
+    public ReplacementResult replace(UUID id, ReservationReplacement replacement, String ifMatch) {
+        ReservationRequest request = replacement.toRequest();
         requireValidDeletedAt(replacement);
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
