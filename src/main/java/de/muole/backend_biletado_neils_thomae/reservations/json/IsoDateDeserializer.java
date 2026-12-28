@@ -1,7 +1,7 @@
 package de.muole.backend_biletado_neils_thomae.reservations.json;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
+import java.time.DateTimeException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -19,8 +19,8 @@ public class IsoDateDeserializer extends StdScalarDeserializer<LocalDate> {
             return context.reportInputMismatch(this, "A date must be given as text.");
         }
         try {
-            return LocalDate.parse(parser.getString());
-        } catch (DateTimeParseException e) {
+            return IsoDate.parse(parser.getString());
+        } catch (DateTimeException e) {
             return context.reportInputMismatch(this, "A date must have the format yyyy-MM-dd.");
         }
     }
