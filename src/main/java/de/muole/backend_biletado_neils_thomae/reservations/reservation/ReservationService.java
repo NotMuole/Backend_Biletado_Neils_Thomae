@@ -27,6 +27,7 @@ public class ReservationService {
     public Reservation create(ReservationRequest request) {
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
+        repository.lockRoom(request.roomId());
 
         Reservation reservation = new Reservation(UUID.randomUUID());
         requireNoOverlap(request, reservation.getId());
@@ -96,6 +97,7 @@ public class ReservationService {
         requireValidDeletedAt(replacement);
         requireValidDateRange(request);
         requireExistingRoom(request.roomId());
+        repository.lockRoom(request.roomId());
 
         Optional<Reservation> existing = repository.findByIdOptional(id);
         requireMatchingEtag(ifMatch, existing.orElse(null));

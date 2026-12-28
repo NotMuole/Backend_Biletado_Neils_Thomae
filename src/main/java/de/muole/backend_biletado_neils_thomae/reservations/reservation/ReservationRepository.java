@@ -46,4 +46,14 @@ public class ReservationRepository implements PanacheRepositoryBase<Reservation,
                 Map.of("roomId", roomId, "startDate", startDate, "endDate", endDate));
     }
 
+    /**
+     * Blocks other bookings of the same room until the current transaction ends.
+     * Works across multiple instances of the service, because the lock is held by PostgreSQL.
+     */
+    public void lockRoom(UUID roomId) {
+        getEntityManager()
+                .createNativeQuery("select 1 from pg_advisory_xact_lock(hashtextextended(:roomId, 0))")
+                .setParameter("roomId", roomId.toString())
+                .getSingleResult();
+    }
 }
