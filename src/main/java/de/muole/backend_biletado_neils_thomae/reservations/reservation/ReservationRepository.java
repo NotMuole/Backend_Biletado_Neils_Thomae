@@ -35,10 +35,6 @@ public class ReservationRepository implements PanacheRepositoryBase<Reservation,
         return list(String.join(" and ", conditions), parameters);
     }
 
-    public List<Reservation> findActive() {
-        return list("deletedAt is null");
-    }
-
     public Optional<Reservation> findActiveById(UUID id) {
         return findByIdOptional(id)
                 .filter(reservation -> reservation.getDeletedAt() == null);
