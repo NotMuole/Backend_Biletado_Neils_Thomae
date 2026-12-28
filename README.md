@@ -3,7 +3,7 @@
 Backend für die REST-Schnittstelle `biletado/reservations-v4` (Version 4.1.1),
 entstanden als Programmentwurf in Webengineering II.
 
-Gruppe BenBen: Luca Neils, Christian Thomae
+Gruppe DDD (Donut Dieb Duo): Luca Neils, Christian Thomae
 
 ## Technik
 
