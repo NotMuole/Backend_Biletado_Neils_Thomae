@@ -10,5 +10,6 @@ public enum ErrorCode {
     @JsonProperty("not_authorized") NOT_AUTHORIZED,
     @JsonProperty("overlapping_reservation") OVERLAPPING_RESERVATION,
     @JsonProperty("deleted_reservation") DELETED_RESERVATION,
-    @JsonProperty("etag_mismatch") ETAG_MISMATCH
+    @JsonProperty("etag_mismatch") ETAG_MISMATCH,
+    @JsonProperty("not_found") NOT_FOUND
 }

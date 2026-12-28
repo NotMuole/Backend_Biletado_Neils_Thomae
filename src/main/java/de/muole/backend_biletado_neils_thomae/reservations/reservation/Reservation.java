@@ -25,30 +25,6 @@ public class Reservation {
     @Column(name = "\"to\"")
     private LocalDate endDate;
 
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public void setDeletedAt(Instant deletedAt) {
-        this.deletedAt = deletedAt;
-    }
-
-    public void setRoomId(UUID roomId) {
-        this.roomId = roomId;
-    }
-
-    public void setEndDate(LocalDate endDate) {
-        this.endDate = endDate;
-    }
-
-    public void setStartDate(LocalDate startDate) {
-        this.startDate = startDate;
-    }
-
-    public void setComment(String comment) {
-        this.comment = comment;
-    }
-
     @Column(name = "room_id")
     private UUID roomId;
 
@@ -87,5 +63,29 @@ public class Reservation {
 
     public Instant getDeletedAt() {
         return deletedAt;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public void setRoomId(UUID roomId) {
+        this.roomId = roomId;
+    }
+
+    public void setEndDate(LocalDate endDate) {
+        this.endDate = endDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+        this.startDate = startDate;
+    }
+
+    public void setComment(String comment) {
+        this.comment = comment;
     }
 }

@@ -35,10 +35,6 @@ public class ReservationRepository implements PanacheRepositoryBase<Reservation,
         return list(String.join(" and ", conditions), parameters);
     }
 
-    public List<Reservation> findActive() {
-        return list("deletedAt is null");
-    }
-
     public Optional<Reservation> findActiveById(UUID id) {
         return findByIdOptional(id)
                 .filter(reservation -> reservation.getDeletedAt() == null);
@@ -48,6 +44,13 @@ public class ReservationRepository implements PanacheRepositoryBase<Reservation,
         return list(
                 "roomId = :roomId and deletedAt is null and startDate < :endDate and endDate > :startDate",
                 Map.of("roomId", roomId, "startDate", startDate, "endDate", endDate));
+    }
+
+    public void lockRoom(UUID roomId) {
+        getEntityManager()
+                .createNativeQuery("select 1 from pg_advisory_xact_lock(hashtextextended(:roomId, 0))")
+                .setParameter("roomId", roomId.toString())
+                .getSingleResult();
     }
 
 }
