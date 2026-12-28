@@ -75,6 +75,12 @@ Artefakt `test-report` bereit.
   Spezifikation ab 4.1.0 beschriebene `POST` ohne Anmeldung ist bewusst nicht
   umgesetzt.
 - Die Filter `before` und `after` schließen den angegebenen Tag mit ein.
+- Buchungen desselben Raums werden über eine PostgreSQL-Sperre (Advisory Lock)
+  nacheinander verarbeitet. So kann auch bei gleichzeitigen Anfragen keine
+  Doppelbuchung entstehen.
+- Nicht gefundene Einträge liefern HTTP 404 mit dem Fehlercode `not_found`, weil
+  die Spezifikation dafür keinen eigenen Code vorsieht. Ungültige Ids und
+  Filterwerte liefern HTTP 400 mit `schema_violation`.
 
 ## Abweichungen vom Vorabfragebogen
 
