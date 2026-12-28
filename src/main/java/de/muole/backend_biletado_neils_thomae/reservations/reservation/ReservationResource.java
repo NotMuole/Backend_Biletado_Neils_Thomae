@@ -101,6 +101,7 @@ public class ReservationResource {
                 : Response.ok();
         return response.entity(ReservationResponse.of(result.reservation()))
                 .tag(ReservationEtag.of(result.reservation()))
-                .build();    }
+                .build();
+    }
 
 }
