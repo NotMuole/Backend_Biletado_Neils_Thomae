@@ -7,6 +7,7 @@ public enum ErrorCode {
     @JsonProperty("schema_violation") SCHEMA_VIOLATION,
     @JsonProperty("invalid_date_range") INVALID_DATE_RANGE,
     @JsonProperty("room_not_found") ROOM_NOT_FOUND,
+    @JsonProperty("not_found") NOT_FOUND,
     @JsonProperty("not_authorized") NOT_AUTHORIZED,
     @JsonProperty("overlapping_reservation") OVERLAPPING_RESERVATION,
     @JsonProperty("deleted_reservation") DELETED_RESERVATION,
